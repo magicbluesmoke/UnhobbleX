@@ -278,6 +278,59 @@ assert_eq "env array back to its original two entries" \
 assert_exists "removal backup created" "$HCFG.before-unhobblex-remove"
 
 echo
+echo "== Heroic --threads wiring =="
+run --heroic 1931614212 --config "$H/1931614212.json" --threads 4 --start-mode exact
+assert_rc "heroic install with --threads exits 0" 0
+assert_eq "heroic --threads writes PXPAR" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="PXPAR") | .value' "$HCFG")" "4"
+assert_eq "heroic --start-mode writes PXPAR_LIS_START_MODE" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="PXPAR_LIS_START_MODE") | .value' "$HCFG")" "exact"
+assert_eq "heroic --threads applies the loader override default" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="WINEDLLOVERRIDES") | .value' "$HCFG")" "PhysXLoader=n"
+assert_eq "no duplicate PXPAR after --threads re-run" \
+  "$(jq -r '[.["1931614212"].enviromentOptions[] | select(.key=="PXPAR")] | length' "$HCFG")" "1"
+run --heroic 1931614212 --config "$H/1931614212.json" --verify
+assert_rc "heroic verify sees --threads values" 0
+run --heroic 1931614212 --config "$H/1931614212.json" --remove
+assert_rc "heroic remove after --threads exits 0" 0
+assert_eq "WINEDLLOVERRIDES restored to its original value after --threads remove" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="WINEDLLOVERRIDES") | .value' "$HCFG")" "old-value"
+assert_eq "env array back to its original two entries after --threads remove" \
+  "$(jq -r '.["1931614212"].enviromentOptions | length' "$HCFG")" "2"
+run --heroic 1931614212 --config "$H/1931614212.json" --start-mode exact
+assert_rc "heroic install with --start-mode only exits 0" 0
+assert_eq "heroic --start-mode only keeps PXPAR default" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="PXPAR") | .value' "$HCFG")" "12"
+assert_eq "heroic --start-mode only keeps WINEDLLOVERRIDES default" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="WINEDLLOVERRIDES") | .value' "$HCFG")" "PhysXLoader=n"
+assert_eq "heroic --start-mode only sets the start mode" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="PXPAR_LIS_START_MODE") | .value' "$HCFG")" "exact"
+run --heroic 1931614212 --config "$H/1931614212.json" --verify
+assert_rc "heroic verify sees --start-mode-only values" 0
+run --heroic 1931614212 --config "$H/1931614212.json" --remove
+assert_rc "heroic remove after --start-mode-only exits 0" 0
+assert_eq "env back to original two entries after --start-mode-only remove" \
+  "$(jq -r '.["1931614212"].enviromentOptions | length' "$HCFG")" "2"
+run --heroic 1931614212 --config "$H/1931614212.json" --threads 6
+assert_rc "heroic --threads alone exits 0" 0
+assert_eq "heroic --threads alone keeps start-mode default" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="PXPAR_LIS_START_MODE") | .value' "$HCFG")" "enhanced"
+assert_eq "heroic --threads alone keeps loader override default" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="WINEDLLOVERRIDES") | .value' "$HCFG")" "PhysXLoader=n"
+run --heroic 1931614212 --config "$H/1931614212.json" --remove
+assert_rc "heroic remove after --threads-alone exits 0" 0
+run --heroic 1931614212 --config "$H/1931614212.json" --threads 6 --var PXPAR=9
+assert_rc "heroic explicit PXPAR overrides --threads exits 0" 0
+assert_eq "heroic explicit --var PXPAR wins over --threads" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="PXPAR") | .value' "$HCFG")" "9"
+run --heroic 1931614212 --config "$H/1931614212.json" --remove
+assert_rc "heroic remove after explicit PXPAR exits 0" 0
+assert_eq "env back to original two entries after explicit PXPAR remove" \
+  "$(jq -r '.["1931614212"].enviromentOptions | length' "$HCFG")" "2"
+run --heroic 1931614212 --config "$H/1931614212.json" --threads 1
+assert_rc "heroic --threads 1 is refused" 2
+
+echo
 echo "== Heroic refusals =="
 printf '{ this is not json' > "$H/2222222222.json"
 run --heroic 2222222222 --config "$H/2222222222.json"

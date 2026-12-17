@@ -432,14 +432,38 @@ heroic_config_dir() {
 }
 
 # Build a JSON array of {key,value} from --var K=V arguments, or the plan defaults.
+# Defaults are always present; --threads/--start-mode override PXPAR /
+# PXPAR_LIS_START_MODE and explicit --var entries win per key. Later keys of the
+# same name replace earlier ones, so the JSON never gets duplicate keys.
 heroic_vars_json() {
-  if (( ${#VAR_ARGS[@]} == 0 )); then
-    printf '%s\n' '[{"key":"WINEDLLOVERRIDES","value":"PhysXLoader=n"},{"key":"PXPAR","value":"12"},{"key":"PXPAR_LIS_START_MODE","value":"enhanced"}]'
-    return 0
+  local -A map=()
+  local -a order=()
+  local kv k v
+  set_var() {
+    k=${1%%=*}
+    v=${1#*=}
+    if [[ -z ${map[$k]+x} ]]; then
+      order+=("$k")
+    fi
+    map[$k]=$v
+  }
+  set_var "WINEDLLOVERRIDES=PhysXLoader=n"
+  set_var "PXPAR=12"
+  set_var "PXPAR_LIS_START_MODE=enhanced"
+  if (( PAR_EXPLICIT )); then
+    set_var "PXPAR=$THREADS"
   fi
-  printf '%s\n' "${VAR_ARGS[@]}" \
-    | jq -R 'split("=") | {key: .[0], value: (.[1:] | join("="))}' \
-    | jq -s '.'
+  if [[ -n $START_MODE ]]; then
+    set_var "PXPAR_LIS_START_MODE=$START_MODE"
+  fi
+  if (( ${#VAR_ARGS[@]} > 0 )); then
+    for kv in "${VAR_ARGS[@]}"; do
+      set_var "$kv"
+    done
+  fi
+  for k in "${order[@]}"; do
+    printf '%s=%s\n' "$k" "${map[$k]}"
+  done | jq -R 'split("=") | {key: .[0], value: (.[1:] | join("="))}' | jq -s '.'
 }
 
 heroic_apply() {
@@ -576,6 +600,13 @@ if [[ -n $HEROIC_ID ]]; then
   if (( HEROIC_REMOVE )); then ACTION=heroic_remove
   elif (( HEROIC_VERIFY )); then ACTION=heroic_verify
   else ACTION=heroic_install; fi
+  # For --heroic, --threads selects PXPAR like it selects physx_par.txt for
+  # --game. An explicit --var PXPAR=... wins if the caller gave both.
+  if [[ $ACTION == heroic_install ]] && (( PAR_EXPLICIT )); then
+    if [[ ! $THREADS =~ ^[0-9]+$ ]] || (( THREADS < 2 )); then
+      die "--threads must be an integer >= 2" 2
+    fi
+  fi
 else
   case $ACTION in
     install|remove|verify) ;;
