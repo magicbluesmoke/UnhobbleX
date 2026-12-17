@@ -186,11 +186,11 @@ assert_lacks "verify does not report a missing DLL as installed" "installed (dif
 HD="$TMP/heroic-dry"
 mkdir -p "$HD"
 printf '{"1931614212": {"enviromentOptions": []}, "version": "v0", "explicit": true}\n' > "$HD/1931614212.json"
-hd_before=$(ls -A "$HD" | sort | paste -sd, -)
+hd_before=$(find "$HD" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | paste -sd, -)
 hd_hash=$(hash_of "$HD/1931614212.json")
 run --heroic 1931614212 --config "$HD/1931614212.json" --var PXPAR=12 --dry-run
 assert_rc "dry-run --heroic exits 0" 0
-assert_eq "dry-run --heroic leaves the config dir unchanged" "$(ls -A "$HD" | sort | paste -sd, -)" "$hd_before"
+assert_eq "dry-run --heroic leaves the config dir unchanged" "$(find "$HD" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | paste -sd, -)" "$hd_before"
 assert_hash "dry-run --heroic leaves the config bytes unchanged" "$HD/1931614212.json" "$hd_hash"
 
 echo
@@ -253,10 +253,37 @@ assert_rc "install into a loader-less game exits 0" 0
 assert_exists "loader installed" "$G7/Binaries/Win32/PhysXLoader.dll"
 assert_exists "added-loader marker written" "$G7/Binaries/Win32/PhysXLoader.dll.added-marker"
 assert_absent "no .orig when there was nothing to back up" "$G7/Binaries/Win32/PhysXLoader.dll.orig"
+run --game "$G7" --verify
+assert_rc "verify on a marker-added loader exits 0" 0
+assert_has "verify reports a marker-added loader as managed" "present (added by UnhobbleX; no backup)"
+assert_lacks "verify does not report the marker-added loader as unmanaged" "PhysXLoader.dll: present without backup"
 run --game "$G7" --remove
 assert_rc "remove from a loader-less game exits 0" 0
 assert_absent "added loader deleted on remove" "$G7/Binaries/Win32/PhysXLoader.dll"
 assert_absent "marker deleted on remove" "$G7/Binaries/Win32/PhysXLoader.dll.added-marker"
+run --game "$G7" --verify
+assert_rc "verify exits 0 after removing a marker-added loader" 0
+
+# Card repro: a loader-less game with no PhysXCore.dll at all. The script's own
+# marker must satisfy verify, and no "not managed" line may appear at all.
+G9="$TMP/Added Loader No Core"
+make_game "$G9" 0 0
+run --game "$G9" --install --loader "$NEW_LOADER" --threads 4
+assert_rc "install into a core-less loader-less game exits 0" 0
+run --game "$G9" --verify
+assert_rc "verify exits 0 on the loader-less install" 0
+assert_lacks "verify output contains no unmanaged-file complaint" "not managed"
+assert_has "verify reports the added loader as managed" "present (added by UnhobbleX; no backup)"
+run --game "$G9" --remove
+assert_rc "remove from the core-less loader-less game exits 0" 0
+run --game "$G9" --verify
+assert_rc "verify exits 0 after restoring the core-less original state" 0
+run --game "$G9" --install --loader "$NEW_LOADER" --threads 4
+assert_rc "re-install into the cleaned-up game exits 0" 0
+assert_absent "second marker install adds no .orig" "$G9/Binaries/Win32/PhysXLoader.dll.orig"
+run --game "$G9" --verify
+assert_rc "verify exits 0 on a second marker-added install" 0
+assert_lacks "verify still contains no unmanaged-file complaint" "not managed"
 
 echo
 echo "== loader identical to the build being installed (no backup yet) =="

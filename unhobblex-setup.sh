@@ -348,6 +348,11 @@ verify_game() {
       else
         state="installed (differs from backup)"
       fi
+    elif [[ -e $f.added-marker ]]; then
+      # remove_game treats an added-loader marker as proof the script owns the
+      # file. verify must agree, or a loader-less install (nothing to back up)
+      # would be reported as unmanaged and fail after a successful install.
+      state="present (added by UnhobbleX; no backup)"
     elif [[ -e $f ]]; then
       state="present without backup (not managed by this script?)"
       problems=$((problems + 1))
