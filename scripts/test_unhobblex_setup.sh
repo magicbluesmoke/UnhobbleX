@@ -182,6 +182,17 @@ assert_rc "verify exits 0 for a backup without the DLL installed" 0
 assert_has "verify reports a missing DLL with a backup as absent" "absent (backup exists)"
 assert_lacks "verify does not report a missing DLL as installed" "installed (differs from backup)"
 
+# --dry-run --heroic must not touch the config directory at all (no .pre).
+HD="$TMP/heroic-dry"
+mkdir -p "$HD"
+printf '{"1931614212": {"enviromentOptions": []}, "version": "v0", "explicit": true}\n' > "$HD/1931614212.json"
+hd_before=$(ls -A "$HD" | sort | paste -sd, -)
+hd_hash=$(hash_of "$HD/1931614212.json")
+run --heroic 1931614212 --config "$HD/1931614212.json" --var PXPAR=12 --dry-run
+assert_rc "dry-run --heroic exits 0" 0
+assert_eq "dry-run --heroic leaves the config dir unchanged" "$(ls -A "$HD" | sort | paste -sd, -)" "$hd_before"
+assert_hash "dry-run --heroic leaves the config bytes unchanged" "$HD/1931614212.json" "$hd_hash"
+
 echo
 echo "== refusals =="
 G3="$TMP/Refuse Game"
@@ -246,6 +257,21 @@ run --game "$G7" --remove
 assert_rc "remove from a loader-less game exits 0" 0
 assert_absent "added loader deleted on remove" "$G7/Binaries/Win32/PhysXLoader.dll"
 assert_absent "marker deleted on remove" "$G7/Binaries/Win32/PhysXLoader.dll.added-marker"
+
+echo
+echo "== loader identical to the build being installed (no backup yet) =="
+G8="$TMP/Identical Loader Game"
+make_game "$G8" 0 1
+cp -p -- "$NEW_LOADER" "$G8/Binaries/Win32/PhysXLoader.dll"
+run --game "$G8" --install --loader "$NEW_LOADER" --threads 4
+assert_rc "install of an identical loader exits 0" 0
+assert_exists ".orig created for an identical existing loader" "$G8/Binaries/Win32/PhysXLoader.dll.orig"
+assert_hash ".orig holds the original bytes" "$G8/Binaries/Win32/PhysXLoader.dll.orig" "$NEW_LOADER_HASH"
+run --game "$G8" --verify
+assert_rc "verify after identical-loader install exits 0" 0
+run --game "$G8" --remove
+assert_rc "remove after identical-loader install exits 0" 0
+assert_hash "remove restores the identical loader" "$G8/Binaries/Win32/PhysXLoader.dll" "$NEW_LOADER_HASH"
 
 echo
 echo "== Heroic per-game env wiring =="

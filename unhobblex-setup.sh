@@ -159,6 +159,13 @@ install_file() {
     return 0
   fi
   if cmp -s -- "$src" "$dst"; then
+    if [[ ! -e $bak && ! -e $dst.added-marker ]]; then
+      if (( DRY_RUN )); then
+        printf '  [dry-run] identical build already in place; would back up %s -> %s\n' "$dst" "$bak"
+      else
+        ensure_backup "$dst"
+      fi
+    fi
     log "$dst already holds that build; nothing to do"
     return 0
   fi
@@ -516,7 +523,9 @@ heroic_apply() {
     return 0
   fi
 
-  [[ -e $pre ]] || cp -p -- "$cfg" "$pre"
+  if (( ! DRY_RUN )) && [[ ! -e $pre ]]; then
+    cp -p -- "$cfg" "$pre"
+  fi
   tmp=$(mktemp "$dir/.unhobblex-heroic.XXXXXX")
   jq --arg id "$id" --argjson vars "$vars" '
     .[$id].enviromentOptions = (
