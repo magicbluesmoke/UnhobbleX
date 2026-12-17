@@ -88,6 +88,7 @@ assert_has() { if [[ $OUT == *"$2"* ]]; then ok "$1"; else bad "$1 (output lacks
 assert_hash() { local h; h=$(hash_of "$2"); if [[ $h == "$3" ]]; then ok "$1"; else bad "$1 (hash $h != $3)"; fi; }
 assert_exists() { if [[ -e $2 ]]; then ok "$1"; else bad "$1 (missing $2)"; fi; }
 assert_absent() { if [[ ! -e $2 ]]; then ok "$1"; else bad "$1 (still present: $2)"; fi; }
+assert_lacks() { if [[ $OUT != *"$2"* ]]; then ok "$1"; else bad "$1 (output contains [$2])"; printf '%s\n' "$OUT" | sed 's/^/      | /'; fi; }
 
 NEW_LOADER_HASH=$(hash_of "$NEW_LOADER")
 NEW_CORE_HASH=$(hash_of "$NEW_CORE")
@@ -158,6 +159,28 @@ assert_rc "dry-run install exits 0" 0
 assert_hash "dry-run leaves the original loader" "$G2/Binaries/Win32/PhysXLoader.dll" "$ORIG_LOADER_HASH"
 assert_absent "dry-run leaves no .orig" "$G2/Binaries/Win32/PhysXLoader.dll.orig"
 assert_absent "dry-run leaves no physx_par.txt" "$G2/Binaries/Win32/physx_par.txt"
+assert_absent "dry-run leaves no install record" "$G2/Binaries/Win32/.unhobblex-installed"
+assert_has "dry-run says the install record would be written" "would record install"
+
+# A dry-run on a loader-less game must not leave a marker that can satisfy
+# --expect hook from a log alone.
+G2B="$TMP/Dry Run No Loader"
+make_game "$G2B" 0 1
+run --game "$G2B" --install --loader "$NEW_LOADER" --threads 4 --dry-run
+assert_rc "dry-run install on a loader-less game exits 0" 0
+assert_absent "dry-run leaves no install record on a loader-less game" "$G2B/Binaries/Win32/.unhobblex-installed"
+printf '12:00:00 [t1] par: hook installed at core+0x19CE00, ENABLED, 8 threads total\n' > "$G2B/Binaries/Win32/physx_loader.log"
+run --game "$G2B" --verify --expect hook
+assert_rc "dry-run plus a fresh hook log is not evidence for --expect hook" 3
+
+# A backup without the installed DLL must be reported as absent, not installed.
+G2C="$TMP/Backup Without Dll"
+make_game "$G2C" 0 1
+cp -p -- "$ORIG_LOADER" "$G2C/Binaries/Win32/PhysXLoader.dll.orig"
+run --game "$G2C" --verify
+assert_rc "verify exits 0 for a backup without the DLL installed" 0
+assert_has "verify reports a missing DLL with a backup as absent" "absent (backup exists)"
+assert_lacks "verify does not report a missing DLL as installed" "installed (differs from backup)"
 
 echo
 echo "== refusals =="
@@ -329,6 +352,23 @@ assert_eq "env back to original two entries after explicit PXPAR remove" \
   "$(jq -r '.["1931614212"].enviromentOptions | length' "$HCFG")" "2"
 run --heroic 1931614212 --config "$H/1931614212.json" --threads 1
 assert_rc "heroic --threads 1 is refused" 2
+
+echo
+echo "== Heroic --start-mode-var =="
+run --heroic 1931614212 --config "$H/1931614212.json" --threads 6 --start-mode exact --start-mode-var PXPAR_MAFIA_START_MODE
+assert_rc "heroic install with --start-mode-var exits 0" 0
+assert_eq "custom start-mode var gets the chosen mode" \
+  "$(jq -r '.["1931614212"].enviromentOptions[] | select(.key=="PXPAR_MAFIA_START_MODE") | .value' "$HCFG")" "exact"
+assert_eq "custom start-mode var replaces the LiS name" \
+  "$(jq -r '[.["1931614212"].enviromentOptions[] | select(.key=="PXPAR_LIS_START_MODE")] | length' "$HCFG")" "0"
+run --heroic 1931614212 --config "$H/1931614212.json" --verify
+assert_rc "heroic verify sees the custom start-mode var" 0
+run --heroic 1931614212 --config "$H/1931614212.json" --remove
+assert_rc "heroic remove after --start-mode-var exits 0" 0
+assert_eq "env back to original two entries after --start-mode-var remove" \
+  "$(jq -r '.["1931614212"].enviromentOptions | length' "$HCFG")" "2"
+run --heroic 1931614212 --config "$H/1931614212.json" --start-mode-var "bad name"
+assert_rc "heroic invalid --start-mode-var is refused" 2
 
 echo
 echo "== Heroic refusals =="

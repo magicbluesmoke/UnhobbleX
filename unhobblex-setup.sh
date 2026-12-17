@@ -52,6 +52,7 @@ HEROIC_VERIFY=0
 EXPECT=""
 VAR_ARGS=()
 START_MODE=""
+START_MODE_VAR="PXPAR_LIS_START_MODE"
 
 log()  { printf '%s: %s\n' "$PROG" "$*"; }
 warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
@@ -72,7 +73,7 @@ Verify:
   unhobblex-setup.sh --game DIR --verify [--expect hook]
 Heroic:
   unhobblex-setup.sh --heroic ID [--var K=V ...] [--threads N] [--start-mode MODE]
-                     [--remove] [--verify] [--config PATH]
+                     [--start-mode-var NAME] [--remove] [--verify] [--config PATH]
 
 --game is the install root or its Binaries/Win32 folder. --loader is the built
 PhysXLoader.dll (build on Windows with tools/UnhobbleX/build.bat); without it the
@@ -245,6 +246,10 @@ install_game() {
 # could be satisfied by a log from an earlier build/core swap.
 write_install_marker() {
   local d=$1 m=$1/.unhobblex-installed tmp
+  if (( DRY_RUN )); then
+    printf '[dry-run] would record install in %s\n' "$m"
+    return 0
+  fi
   tmp=$(mktemp "$m.XXXXXX")
   {
     printf 'installed_epoch=%s\n' "$(date -u +%s)"
@@ -329,7 +334,13 @@ verify_game() {
     [[ -e $f.orig || -e $f ]] || continue
     bak=$f.orig
     if [[ -e $bak ]]; then
-      if cmp -s -- "$f" "$bak"; then state="original (backup matches)"; else state="installed (differs from backup)"; fi
+      if [[ ! -e $f ]]; then
+        state="absent (backup exists)"
+      elif cmp -s -- "$f" "$bak"; then
+        state="original (backup matches)"
+      else
+        state="installed (differs from backup)"
+      fi
     elif [[ -e $f ]]; then
       state="present without backup (not managed by this script?)"
       problems=$((problems + 1))
@@ -449,12 +460,12 @@ heroic_vars_json() {
   }
   set_var "WINEDLLOVERRIDES=PhysXLoader=n"
   set_var "PXPAR=12"
-  set_var "PXPAR_LIS_START_MODE=enhanced"
+  set_var "${START_MODE_VAR}=enhanced"
   if (( PAR_EXPLICIT )); then
     set_var "PXPAR=$THREADS"
   fi
   if [[ -n $START_MODE ]]; then
-    set_var "PXPAR_LIS_START_MODE=$START_MODE"
+    set_var "${START_MODE_VAR}=$START_MODE"
   fi
   if (( ${#VAR_ARGS[@]} > 0 )); then
     for kv in "${VAR_ARGS[@]}"; do
@@ -571,6 +582,7 @@ while (( $# > 0 )); do
     --config)    HEROIC_CONFIG=${2:-}; shift 2 ;;
     --var)       VAR_ARGS+=("${2:-}"); shift 2 ;;
     --start-mode) START_MODE=${2:-}; shift 2 ;;
+    --start-mode-var) START_MODE_VAR=${2:-}; shift 2 ;;
     --install)   ACTION=install; shift ;;
     --remove)    if [[ -n $HEROIC_ID ]]; then HEROIC_REMOVE=1; else ACTION=remove; fi; shift ;;
     --verify)    if [[ -n $HEROIC_ID ]]; then HEROIC_VERIFY=1; else ACTION=verify; fi; shift ;;
@@ -587,7 +599,10 @@ if [[ -n $START_MODE ]]; then
     enhanced|exact|off) ;;
     *) die "--start-mode must be enhanced, exact or off" 2 ;;
   esac
-  VAR_ARGS+=("PXPAR_LIS_START_MODE=$START_MODE")
+fi
+[[ $START_MODE_VAR =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "--start-mode-var must be an env var name" 2
+if [[ -n $START_MODE ]]; then
+  VAR_ARGS+=("$START_MODE_VAR=$START_MODE")
 fi
 
 if [[ -n $HEROIC_ID ]]; then
